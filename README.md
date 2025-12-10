@@ -1,51 +1,45 @@
-# WebGPU Ray-Marching Scene Editor
+# WebGPU Raymarching Playground
 
-![Scene Editor Preview](docs/preview.gif)
+![Demo](showcase.gif)
 
-Live demo: **https://<your-username>.github.io/raymarching/**
+An interactive WebGPU "Shadertoy"-style playground with editable WGSL shaders, a built-in scene editor (spheres and boxes), and an overlay that highlights the currently selected object.
 
-A WebGPU-powered, Shadertoy-style editor that lets you ray-march a fully editable 3D scene. Tune spheres and boxes from the UI, see changes instantly through uniform buffers, and pick objects directly in the viewport.
+## Tech stack
 
-## Features
-- Real-time ray marching with arrays of spheres and boxes driven by a Scene uniform buffer (no hardcoded shapes)
-- Scene Editor panel with sliders for position/size/radius/rotation and color pickers for every primitive
-- Live GPU updates via `queue.writeBuffer` (no recompiles needed for scene tweaks)
-- Click-to-select picking that syncs the active object highlight in both the viewport and the UI
-- Built-in shader selector and code editor (CodeMirror) for WGSL fragment shaders
-- Responsive layout with fullscreen canvas mode
+- WebGPU + WGSL fragment and vertex stages
+- HTML + Tailwind for layout, CodeMirror for inline shader editing
+- Vanilla JS for scene management, drag-and-drop primitive placement, and UI wiring
 
-## Tech Stack
-- WebGPU + WGSL
-- JavaScript (no framework) + Tailwind CDN for styling
-- CodeMirror 5 for the shader editor
+## Key technical decisions
 
-## Getting Started (Local)
-1. Ensure a WebGPU-capable browser (Chrome Canary/Edge with `--enable-unsafe-webgpu`).
-2. Serve the project root:
-   ```bash
-   python -m http.server
+- Two-pass rendering for selection outlines: the main pipeline (`fs_main`) draws the scene to the primary canvas; a second pipeline (`fs_edge`) renders only the active object to a transparent overlay canvas, letting us keep crisp outlines without touching the main color buffer.
+- Dedicated GPU buffers for structured data transfer:
+  - `uniformBuffer` (per-frame data): resolution, time, mouse, frame count, and camera basis.
+  - `sceneBuffer` (scene graph): packed floats/uints describing up to 64 spheres and 64 boxes (position, size, rotation, color, counts, and active object id).
+  - `selectionBuffer` (interaction): a tiny uniform that carries the active object id to both pipelines so the edge pass can isolate the selected primitive.
+- CPU → GPU sync is explicit: the CPU encodes the scene into typed views once per change, writes with `queue.writeBuffer`, and sets dirty flags so we only upload when necessary.
+
+## Project layout
+
+- `index.html` — WebGPU setup, UI, runtime shader compilation, render loop, and buffer uploads.
+- `shaders/manifest.json` — list of available fragment shaders for the dropdown.
+- `shaders/*.wgsl` — WGSL sources (noise demos and ray-marching variants with selection-aware edge shader entry points).
+- `showcase.gif` — quick visual of the tool in action.
+
+## Getting up and running
+
+1. Use a recent Chrome/Edge with WebGPU enabled (desktop, secure context).
+2. From the project root, serve the folder (any static server works). Example with Python:
+
+   ```pwsh
+   python -m http.server 8000
    ```
-3. Open http://localhost:8000 and select `Ray Marching - Basic` from the shader dropdown.
 
-## GitHub Pages Deployment
-1. Commit and push the repository to GitHub.
-2. Create a `gh-pages` branch (or enable Pages from the main branch) and point GitHub Pages to the site root.
-3. If using a dedicated docs folder, keep asset paths the same or add a `.nojekyll` if needed.
-4. Update the **Live demo** link above once published.
+3. Open `http://localhost:8000` in the browser. The UI should load the default shader.
+4. Pick a shader from the dropdown, edit, and hit **Compile**. Drag spheres/boxes from the panel onto the canvas to add primitives; selecting one will show an outline from the overlay pass.
 
-## Editing the Scene
-- Use the **Scene Editor** panel to move objects, change sizes/radii, and pick colors; the GPU scene buffer updates instantly.
-- Click any object in the viewport to select it; the corresponding card highlights and scrolls into view.
-- Recompile shaders anytime with the **Compile** button or `Ctrl/Cmd + Enter`.
+### TODO
 
-## Folder Structure
-```
-raymarching/
-├─ index.html          # App shell, UI, WebGPU wiring
-└─ shaders/            # WGSL shaders (raymarch_basic, glass, noise variants)
-```
+I've implemented Triangles primitive, in order to import STL files. However, I still need to add the UI part to be able to load and select them.
 
-## Credits & References
-- Inspired by Shadertoy workflows
-- SDF/Ray marching fundamentals: https://iquilezles.org/
-- WebGPU fundamentals: https://webgpufundamentals.org/
+The STL support will be added later.
