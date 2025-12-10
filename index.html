@@ -1,0 +1,1655 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebGPU Shadertoy</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.css"
+    />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.js"></script>
+        <canvas
+          id="overlay"
+          class="pointer-events-none absolute inset-0 z-10"
+          style="mix-blend-mode: normal"
+        ></canvas>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/mode/simple.min.js"></script>
+    <style>
+      .cm-s-gruvbox-dark-hard.CodeMirror {
+        background-color: #1d2021;
+        color: #ebdbb2;
+        height: 100%;
+        overflow: hidden; /* let CodeMirror-scroll handle scrolling to avoid double bars */
+      }
+      .cm-s-gruvbox-dark-hard .CodeMirror-gutters {
+        background-color: #1d2021;
+        border-right: 1px solid #3c3836;
+      }
+      .cm-s-gruvbox-dark-hard .CodeMirror-guttermarker,
+      .cm-s-gruvbox-dark-hard .CodeMirror-guttermarker-subtle,
+      .cm-s-gruvbox-dark-hard .CodeMirror-linenumber {
+        color: #7c6f64;
+      }
+      .cm-s-gruvbox-dark-hard .CodeMirror-cursor {
+        border-left: 1px solid #ebdbb2;
+      }
+      .cm-s-gruvbox-dark-hard .CodeMirror-activeline-background {
+        background-color: #3c3836;
+      }
+      .cm-s-gruvbox-dark-hard .CodeMirror-selected {
+        background-color: #504945;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-comment {
+        color: #928374;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-keyword {
+        color: #fb4934;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-operator {
+        color: #ebdbb2;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-punctuation {
+        color: #a89984;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-variable {
+        color: #83a598;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-type {
+        color: #fabd2f;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-def {
+        color: #8ec07c;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-attribute {
+        color: #fe8019;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-builtin {
+        color: #fe8019;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-string {
+        color: #b8bb26;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-number {
+        color: #d3869b;
+      }
+      .cm-s-gruvbox-dark-hard span.cm-error {
+        color: #ebdbb2;
+        background-color: #fb4934;
+      }
+      .cm-s-gruvbox-dark-hard .CodeMirror-matchingbracket {
+        text-decoration: underline;
+        color: #ebdbb2 !important;
+      }
+      /* Ensure CodeMirror scroll container works properly */
+      .CodeMirror-scroll {
+        height: 100%;
+        overflow-y: auto !important;
+        overflow-x: auto !important;
+      }
+      /* Editor container should fill available space */
+      #code-editor-container {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+      #code-editor-container .CodeMirror {
+        flex: 1;
+        min-height: 0;
+      }
+    </style>
+  </head>
+  <body class="font-mono bg-gray-900 text-white overflow-hidden">
+    <div
+      id="container"
+      class="flex w-screen h-screen portrait:flex-col landscape:flex-row"
+    >
+      <div
+        id="canvas-container"
+        class="relative flex items-center justify-center bg-black portrait:w-full portrait:h-1/2 landscape:w-1/2 landscape:h-full"
+      >
+        <canvas id="canvas" class="block"></canvas>
+        <div
+          id="camera-gizmo"
+          class="absolute top-2 left-2 z-20 bg-black/70 text-xs text-white p-2 rounded shadow flex flex-col gap-1"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold tracking-wide">Camera</span>
+            <button
+              id="reset-camera"
+              class="px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600 text-[11px]"
+            >Reset</button>
+          </div>
+          <div class="flex items-center gap-1">
+            <button data-view="front" class="px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600">Front</button>
+            <button data-view="side" class="px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600">Side</button>
+            <button data-view="top" class="px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600">Top</button>
+          </div>
+          <div class="text-[10px] text-gray-300">MMB orbit · Shift+MMB pan · Wheel zoom</div>
+        </div>
+        <div
+          id="error-message"
+          class="absolute bottom-2.5 left-2.5 right-2.5 text-red-500 text-xs bg-black/80 p-1.5 rounded hidden max-h-24 overflow-y-auto z-10"
+        ></div>
+        <button
+          id="fullscreen-btn"
+          class="absolute bottom-2.5 right-2.5 p-2 bg-black/60 hover:bg-black/80 text-white rounded transition-all z-20"
+          title="Toggle Fullscreen (F)"
+        >
+          <svg
+            id="fullscreen-enter-icon"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"
+            />
+          </svg>
+          <svg
+            id="fullscreen-exit-icon"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            class="hidden"
+          >
+            <path
+              d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"
+            />
+          </svg>
+        </button>
+      </div>
+      <div
+        id="editor-container"
+        class="flex flex-col bg-gray-800 portrait:w-full portrait:h-1/2 landscape:w-1/2 landscape:h-full"
+      >
+        <div
+          class="p-2.5 font-bold flex flex-col gap-2"
+          style="
+            background: #1d2021;
+            color: #ebdbb2;
+            border-bottom: 1px solid #3c3836;
+          "
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M12 2L2 7L12 12L22 7L12 2Z" />
+                <path d="M2 17L12 22L22 17" />
+                <path d="M2 12L12 17L22 12" />
+              </svg>
+              <span>[WGSL] Fragment Shader</span>
+            </div>
+            <select
+              id="shader-selector"
+              class="px-2 py-1 text-sm rounded"
+              style="
+                background: #3c3836;
+                color: #ebdbb2;
+                border: 1px solid #665c54;
+              "
+            >
+              <option value="">-- Select Shader --</option>
+            </select>
+          </div>
+          <div
+            class="w-full h-px"
+            style="background-color: #665c54; opacity: 0.5"
+          ></div>
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="text-sm font-normal whitespace-nowrap"
+                ><span style="opacity: 0.5">FPS:</span>
+                <span id="fps">0</span>
+                <span style="opacity: 0.5; margin-left: 8px">Frame:</span>
+                <span id="frame-time">0ms</span></span
+              >
+              <span class="text-sm font-normal whitespace-nowrap"
+                ><span style="opacity: 0.5">Compile:</span>
+                <span id="compile-time"></span
+              ></span>
+            </div>
+            <button
+              id="compile-btn"
+              class="px-3 py-1 text-sm rounded bg-green-700 hover:bg-green-600 transition-colors whitespace-nowrap"
+              title="Compile (Ctrl/Cmd+Enter)"
+            >
+              Compile
+            </button>
+          </div>
+        </div>
+        <div class="flex flex-1 overflow-hidden">
+          <div id="code-editor-container" class="flex-1 overflow-hidden">
+            <textarea id="code-editor"></textarea>
+          </div>
+          <div
+            id="panel-resizer"
+            class="w-1 bg-gray-700/60 hover:bg-gray-600 cursor-col-resize"
+            title="Drag to resize Scene Editor"
+          ></div>
+          <div
+            id="uniforms-panel"
+            class="flex transition-all duration-300"
+            style="width: 500px"
+          >
+            <div
+              id="panel-toggle"
+              class="w-6 cursor-pointer hover:opacity-80 flex items-center justify-center"
+              style="background: #3c3836; color: #a89984"
+            >
+              <span id="toggle-arrow">▶</span>
+            </div>
+            <div
+              id="panel-content"
+              class="flex-1 flex flex-col overflow-hidden"
+              style="background: #1d2021"
+            >
+              <div
+                class="p-2 font-bold flex items-center gap-2"
+                style="color: #ebdbb2; border-bottom: 1px solid #3c3836"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <circle cx="6" cy="12" r="3" />
+                  <rect x="11" y="5" width="8" height="14" rx="2" />
+                </svg>
+                <span>Scene Editor</span>
+              </div>
+              <div class="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3">
+                <div id="scene-controls" class="space-y-4"></div>
+                <div class="border-t border-gray-700 pt-2">
+                  <div class="text-xs uppercase tracking-wide mb-1" style="color:#a89984">Runtime Stats</div>
+                  <table class="w-full text-sm" style="color: #ebdbb2">
+                    <tbody id="uniforms-table"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const shaders = {};
+      let fallbackShader = `// Fragment shader - runs once per pixel
+@fragment
+fn fs_main(@builtin(position) fragCoord: vec4<f32>) -> @location(0) vec4<f32> {
+    // Simple gradient as fallback
+    let uv = fragCoord.xy / uniforms.resolution;
+    return vec4<f32>(uv, 0.5, 1.0);
+}`;
+
+        // Scene constants
+        const MAX_SPHERES = 64;
+        const MAX_BOXES = 64;
+        const OBJECT_KIND_SPHERE = 0;
+        const OBJECT_KIND_BOX = 1;
+        const MAX_DIST = 100;
+        // 64 spheres * 32B + 64 boxes * 64B + 16B counts ≈ 6.16KB; round up generously
+        const SCENE_BUFFER_SIZE = 8192; // bytes, ample headroom
+        const CPU_MAX_STEPS = 180;
+
+      CodeMirror.defineSimpleMode("wgsl", {
+              start: [
+                { regex: /\b(fn|let|var|const|if|else|for|while|loop|return|break|continue|discard|switch|case|default|struct|type|alias)\b/, token: "keyword" },
+                { regex: /\b(bool|i32|u32|f32|f16|vec2|vec3|vec4|mat2x2|mat3x3|mat4x4|array|sampler|texture_2d|texture_3d)\b/, token: "type" },
+                { regex: /\b(vec2|vec3|vec4|mat2x2|mat3x3|mat4x4|array)<[^>]+>/, token: "type" },
+                { regex: /\b(abs|acos|all|any|asin|atan|atan2|ceil|clamp|cos|cosh|cross|degrees|determinant|distance|dot|exp|exp2|faceforward|floor|fma|fract|frexp|inversesqrt|ldexp|length|log|log2|max|min|mix|modf|normalize|pow|radians|reflect|refract|round|sign|sin|sinh|smoothstep|sqrt|step|tan|tanh|transpose|trunc)\b/, token: "builtin" },
+                { regex: /@(vertex|fragment|compute|builtin|location|binding|group|stage|workgroup_size|interpolate|invariant)/, token: "attribute" },
+                { regex: /\b\d+\.?\d*[fu]?\b|0x[0-9a-fA-F]+[ul]?/, token: "number" },
+                { regex: /\/\/.*/, token: "comment" },
+                { regex: /\/\*/, token: "comment", next: "comment" },
+                { regex: /[+\-*/%=<>!&|^~?:]/, token: "operator" },
+                { regex: /[{}()\[\];,\.]/, token: "punctuation" },
+              ],
+              comment: [
+                { regex: /.*?\*\//, token: "comment", next: "start" },
+                { regex: /.*/, token: "comment" },
+              ],
+            }); // prettier-ignore
+
+      const editor = CodeMirror.fromTextArea(
+        document.getElementById("code-editor"),
+        {
+          mode: "wgsl",
+          theme: "gruvbox-dark-hard",
+          lineNumbers: true,
+          lineWrapping: true,
+          value: fallbackShader,
+          tabSize: 2,
+          indentUnit: 2,
+          viewportMargin: Infinity,
+          scrollbarStyle: "native",
+        },
+      );
+      editor.setValue(fallbackShader);
+
+      let device;
+      let context;
+      let overlayContext;
+      let pipeline;
+      let edgePipeline;
+      let uniformBuffer;
+      let sceneBuffer;
+      let selectionBuffer;
+      let bindGroup;
+      let startTime = performance.now();
+      let lastFrameTime = startTime;
+      let frameCount = 0;
+      let lastFpsUpdate = startTime;
+      let mouseX = 0;
+      let mouseY = 0;
+      let mouseDown = false;
+      let isPanelOpen = true;
+      let isFullscreen = false;
+      let sceneBufferDirty = true;
+      let selectionBufferDirty = true;
+      let activeObjectId = (OBJECT_KIND_SPHERE << 16) | 0;
+      let scenePanelWidth = 500;
+
+      const cameraState = {
+        yaw: 0.8,
+        pitch: 0.5,
+        distance: 4.0,
+        target: [0, 0, 0],
+      };
+
+      const dragState = {
+        active: false,
+        button: -1,
+        lastX: 0,
+        lastY: 0,
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const canvas = $("canvas");
+      const overlay = $("overlay");
+      const errorMsg = $("error-message");
+      const compileBtn = $("compile-btn");
+      const fullscreenBtn = $("fullscreen-btn");
+      const fullscreenEnterIcon = $("fullscreen-enter-icon");
+      const fullscreenExitIcon = $("fullscreen-exit-icon");
+      const canvasContainer = $("canvas-container");
+      const editorContainer = $("editor-container");
+      const shaderSelector = $("shader-selector");
+      const uniforms = {
+        resolution: {
+          label: "resolution",
+          initial: "0 × 0",
+          update: (w, h) => `${w} × ${h}`,
+        },
+        time: {
+          label: "time",
+          initial: "0.00s",
+          update: (t) => `${t.toFixed(2)}s`,
+        },
+        deltaTime: {
+          label: "deltaTime",
+          initial: "0.00ms",
+          update: (dt) => `${(dt * 1000).toFixed(2)}ms`,
+        },
+        mousexy: {
+          label: "mouse.xy",
+          initial: "0, 0",
+          update: (x, y) => `${Math.round(x)}, ${Math.round(y)}`,
+        },
+        mousez: {
+          label: "mouse.z",
+          initial:
+            '<span class="inline-block w-2 h-2 rounded-full" id="mouse-ind" style="background:#928374"></span>',
+          update: (down) => {
+            $("mouse-ind").style.background = down ? "#b8bb26" : "#928374";
+            return null;
+          },
+        },
+        frame: {
+          label: "frame",
+          initial: "0",
+          update: (f) => f.toString(),
+        },
+      };
+
+      $("uniforms-table").innerHTML = Object.entries(uniforms)
+        .map(
+          ([key, u]) =>
+            `<tr class="border-b" style="border-color:#3c3836"><td class="py-1.5 font-semibold" style="color:#fe8019">${u.label}</td><td class="py-1.5 text-right font-mono" id="u-${key}">${u.initial}</td></tr>`,
+        )
+        .join("");
+
+      const sceneState = {
+        spheres: [
+          { pos: [-0.75, 0.1, 0.6], radius: 0.45, color: [1.0, 0.35, 0.3] },
+          { pos: [0.85, 0.2, -0.1], radius: 0.35, color: [0.35, 0.9, 0.55] },
+          { pos: [0.0, 0.65, 0.2], radius: 0.25, color: [0.35, 0.5, 1.0] },
+        ],
+        boxes: [
+          { center: [0.0, 0.0, -0.5], size: [0.35, 0.4, 0.35], rotation: [0.0, 0.35, 0.0], color: [0.8, 0.8, 0.4] },
+          { center: [-1.1, -0.1, -1.0], size: [0.3, 0.25, 0.5], rotation: [0.0, -0.5, 0.0], color: [0.4, 0.9, 0.9] },
+        ],
+      };
+
+      const encodeObjectId = (kind, index) => (kind << 16) | index;
+
+      const sceneArrayBuffer = new ArrayBuffer(SCENE_BUFFER_SIZE);
+      const sceneFloatView = new Float32Array(sceneArrayBuffer);
+      const sceneUintView = new Uint32Array(sceneArrayBuffer);
+
+      function encodeSceneToViews() {
+        let offset = 0; // float index
+        for (let i = 0; i < MAX_SPHERES; i++) {
+          const s = sceneState.spheres[i];
+          const pos = s ? s.pos : [0, 0, 0];
+          const r = s ? s.radius : 0;
+          const color = s ? s.color : [0, 0, 0];
+          sceneFloatView.set(
+            [pos[0], pos[1], pos[2], r, color[0], color[1], color[2], 0],
+            offset,
+          );
+          offset += 8;
+        }
+
+        for (let i = 0; i < MAX_BOXES; i++) {
+          const b = sceneState.boxes[i];
+          const c = b ? b.center : [0, 0, 0];
+          const sz = b ? b.size : [0, 0, 0];
+          const rot = b ? b.rotation : [0, 0, 0];
+          const color = b ? b.color : [0, 0, 0];
+          sceneFloatView.set(
+            [
+              c[0],
+              c[1],
+              c[2],
+              0,
+              sz[0],
+              sz[1],
+              sz[2],
+              0,
+              rot[0],
+              rot[1],
+              rot[2],
+              0,
+              color[0],
+              color[1],
+              color[2],
+              0,
+            ],
+            offset,
+          );
+          offset += 16;
+        }
+
+        const countIndex = offset; // still in 32-bit units
+        sceneUintView[countIndex] = Math.min(sceneState.spheres.length, MAX_SPHERES);
+        sceneUintView[countIndex + 1] = Math.min(sceneState.boxes.length, MAX_BOXES);
+        sceneUintView[countIndex + 2] = activeObjectId;
+        sceneUintView[countIndex + 3] = 0;
+      }
+
+      function writeSceneBufferToGPU() {
+        encodeSceneToViews();
+        device.queue.writeBuffer(sceneBuffer, 0, sceneArrayBuffer);
+        sceneBufferDirty = false;
+      }
+
+      function writeSelectionBufferToGPU() {
+        const payload = new Uint32Array(64); // 64 * 4 = 256 bytes
+        payload[0] = activeObjectId;
+        device.queue.writeBuffer(selectionBuffer, 0, payload);
+        selectionBufferDirty = false;
+      }
+
+      const toHex = (v) => {
+        const clamped = Math.min(255, Math.max(0, Math.round(v * 255)));
+        return clamped.toString(16).padStart(2, "0");
+      };
+
+      const colorToHex = (c) => `#${toHex(c[0])}${toHex(c[1])}${toHex(c[2])}`;
+
+      const hexToColor = (hex) => {
+        const clean = hex.replace("#", "");
+        const r = parseInt(clean.substring(0, 2), 16) / 255;
+        const g = parseInt(clean.substring(2, 4), 16) / 255;
+        const b = parseInt(clean.substring(4, 6), 16) / 255;
+        return [r, g, b];
+      };
+
+      const clampValue = (v, min, max) => Math.min(max, Math.max(min, v));
+
+      function setActiveObject(kind, index) {
+        activeObjectId = encodeObjectId(kind, index);
+        sceneBufferDirty = true;
+        selectionBufferDirty = true;
+        refreshActiveHighlights();
+      }
+
+      function clearActiveObject() {
+        activeObjectId = 0xffffffff;
+        sceneBufferDirty = true;
+        selectionBufferDirty = true;
+        refreshActiveHighlights();
+      }
+
+      function refreshActiveHighlights() {
+        document.querySelectorAll("[data-card-id]").forEach((card) => {
+          const kind = card.getAttribute("data-kind");
+          const index = Number(card.getAttribute("data-index"));
+          const encoded = encodeObjectId(kind === "sphere" ? OBJECT_KIND_SPHERE : OBJECT_KIND_BOX, index);
+          if (encoded === activeObjectId) {
+            card.classList.add("ring", "ring-amber-400");
+          } else {
+            card.classList.remove("ring", "ring-amber-400");
+          }
+        });
+      }
+
+      function deleteObject(kind, index) {
+        if (kind === "sphere") {
+          sceneState.spheres.splice(index, 1);
+        } else if (kind === "box") {
+          sceneState.boxes.splice(index, 1);
+        }
+        clearActiveObject();
+        renderSceneControls();
+        sceneBufferDirty = true;
+      }
+
+      function getActiveObjectInfo() {
+        if (activeObjectId === 0xffffffff) return null;
+        const kind = activeObjectId >>> 16;
+        const index = activeObjectId & 0xffff;
+        if (kind === OBJECT_KIND_SPHERE) {
+          const s = sceneState.spheres[index];
+          if (!s) return null;
+          return { kind: "sphere", center: s.pos, radius: s.radius };
+        }
+        if (kind === OBJECT_KIND_BOX) {
+          const b = sceneState.boxes[index];
+          if (!b) return null;
+          return { kind: "box", center: b.center, size: b.size, rotation: b.rotation };
+        }
+        return null;
+      }
+
+      function addSphereAt(pos) {
+        if (sceneState.spheres.length >= MAX_SPHERES) return;
+        sceneState.spheres.push({ pos: [...pos], radius: 0.3, color: [0.9, 0.4, 0.4] });
+        setActiveObject(OBJECT_KIND_SPHERE, sceneState.spheres.length - 1);
+        renderSceneControls();
+        sceneBufferDirty = true;
+      }
+
+      function addBoxAt(pos) {
+        if (sceneState.boxes.length >= MAX_BOXES) return;
+        sceneState.boxes.push({ center: [...pos], size: [0.3, 0.3, 0.3], rotation: [0, 0, 0], color: [0.6, 0.8, 0.9] });
+        setActiveObject(OBJECT_KIND_BOX, sceneState.boxes.length - 1);
+        renderSceneControls();
+        sceneBufferDirty = true;
+      }
+
+      function renderSceneControls() {
+        const container = $("scene-controls");
+        const sphereCards = sceneState.spheres
+          .slice(0, MAX_SPHERES)
+          .map((s, i) => {
+            return `
+            <div class="p-3 rounded border border-gray-700 bg-[#262a2d] shadow-sm space-y-2" data-card-id="sphere-${i}" data-kind="sphere" data-index="${i}">
+              <div class="flex items-center justify-between text-sm font-semibold cursor-pointer" data-fold-toggle data-target="sphere-${i}">
+                <span>Sphere ${i + 1}</span>
+                <div class="flex items-center gap-1">
+                  <span class="text-xs opacity-70" data-fold-icon="sphere-${i}">+</span>
+                  <button data-select="sphere" data-index="${i}" class="text-xs px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600">Select</button>
+                  <button data-delete="sphere" data-index="${i}" class="text-xs px-2 py-0.5 rounded bg-red-700 hover:bg-red-600">Delete</button>
+                </div>
+              </div>
+              <div class="space-y-2 hidden" data-fold-body="sphere-${i}">
+                ${["x", "y", "z"].map((axis, aIndex) => `<label class="flex items-center gap-2 text-xs"><span class="w-12 uppercase tracking-wide" style="color:#a89984">Pos ${axis.toUpperCase()}</span><input data-scene-control data-kind="sphere" data-index="${i}" data-field="pos" data-axis="${aIndex}" type="range" min="-2" max="2" step="0.01" value="${s.pos[aIndex]}" class="flex-1"/></label>`).join("")}
+                <label class="flex items-center gap-2 text-xs"><span class="w-12 uppercase tracking-wide" style="color:#a89984">Radius</span><input data-scene-control data-kind="sphere" data-index="${i}" data-field="radius" type="range" min="0.05" max="1.2" step="0.01" value="${s.radius}" class="flex-1"/></label>
+                <label class="flex items-center gap-2 text-xs"><span class="w-12 uppercase tracking-wide" style="color:#a89984">Color</span><input data-scene-control data-kind="sphere" data-index="${i}" data-field="color" type="color" value="${colorToHex(s.color)}" class="flex-1 h-8"/></label>
+              </div>
+            </div>`;
+          })
+          .join("");
+
+        const boxCards = sceneState.boxes
+          .slice(0, MAX_BOXES)
+          .map((b, i) => {
+            return `
+            <div class="p-3 rounded border border-gray-700 bg-[#262a2d] shadow-sm space-y-2" data-card-id="box-${i}" data-kind="box" data-index="${i}">
+              <div class="flex items-center justify-between text-sm font-semibold cursor-pointer" data-fold-toggle data-target="box-${i}">
+                <span>Box ${i + 1}</span>
+                <div class="flex items-center gap-1">
+                  <span class="text-xs opacity-70" data-fold-icon="box-${i}">+</span>
+                  <button data-select="box" data-index="${i}" class="text-xs px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600">Select</button>
+                  <button data-delete="box" data-index="${i}" class="text-xs px-2 py-0.5 rounded bg-red-700 hover:bg-red-600">Delete</button>
+                </div>
+              </div>
+              <div class="space-y-2 hidden" data-fold-body="box-${i}">
+                ${["x", "y", "z"].map((axis, aIndex) => `<label class="flex items-center gap-2 text-xs"><span class="w-12 uppercase tracking-wide" style="color:#a89984">Pos ${axis.toUpperCase()}</span><input data-scene-control data-kind="box" data-index="${i}" data-field="center" data-axis="${aIndex}" type="range" min="-2" max="2" step="0.01" value="${b.center[aIndex]}" class="flex-1"/></label>`).join("")}
+                ${["x", "y", "z"].map((axis, aIndex) => `<label class="flex items-center gap-2 text-xs"><span class="w-12 uppercase tracking-wide" style="color:#a89984">Size ${axis.toUpperCase()}</span><input data-scene-control data-kind="box" data-index="${i}" data-field="size" data-axis="${aIndex}" type="range" min="0.1" max="1.5" step="0.01" value="${b.size[aIndex]}" class="flex-1"/></label>`).join("")}
+                <label class="flex items-center gap-2 text-xs"><span class="w-12 uppercase tracking-wide" style="color:#a89984">Rotate Y</span><input data-scene-control data-kind="box" data-index="${i}" data-field="rotation" data-axis="1" type="range" min="-3.14" max="3.14" step="0.01" value="${b.rotation[1]}" class="flex-1"/></label>
+                <label class="flex items-center gap-2 text-xs"><span class="w-12 uppercase tracking-wide" style="color:#a89984">Color</span><input data-scene-control data-kind="box" data-index="${i}" data-field="color" type="color" value="${colorToHex(b.color)}" class="flex-1 h-8"/></label>
+              </div>
+            </div>`;
+          })
+          .join("");
+
+        container.innerHTML = `
+          <div class="space-y-2">
+            <div class="text-xs uppercase tracking-wide" style="color:#a89984">Add Primitives (drag to canvas)</div>
+            <div class="flex gap-2">
+              <div draggable="true" data-primitive="sphere" class="px-3 py-1 rounded border border-dashed border-gray-600 text-sm bg-[#1f2426] hover:bg-[#263036] cursor-grab select-none">Sphere</div>
+              <div draggable="true" data-primitive="box" class="px-3 py-1 rounded border border-dashed border-gray-600 text-sm bg-[#1f2426] hover:bg-[#263036] cursor-grab select-none">Box</div>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <div class="text-xs uppercase tracking-wide" style="color:#a89984">Spheres</div>
+            ${sphereCards}
+          </div>
+          <div class="space-y-2">
+            <div class="text-xs uppercase tracking-wide" style="color:#a89984">Boxes</div>
+            ${boxCards}
+          </div>
+        `;
+
+        attachSceneControlListeners();
+        refreshActiveHighlights();
+        attachFoldListeners();
+      }
+
+      // Initial UI render after sceneState is defined
+      renderSceneControls();
+
+      function attachSceneControlListeners() {
+        document
+          .querySelectorAll("[data-scene-control]")
+          .forEach((input) => {
+            input.addEventListener("input", (e) => {
+              const kind = e.target.getAttribute("data-kind");
+              const index = Number(e.target.getAttribute("data-index"));
+              const field = e.target.getAttribute("data-field");
+              const axis = Number(e.target.getAttribute("data-axis"));
+
+              if (kind === "sphere") {
+                const s = sceneState.spheres[index];
+                if (!s) return;
+                if (field === "pos") s.pos[axis] = parseFloat(e.target.value);
+                if (field === "radius") s.radius = parseFloat(e.target.value);
+                if (field === "color") s.color = hexToColor(e.target.value);
+              } else if (kind === "box") {
+                const b = sceneState.boxes[index];
+                if (!b) return;
+                if (field === "center") b.center[axis] = parseFloat(e.target.value);
+                if (field === "size") b.size[axis] = parseFloat(e.target.value);
+                if (field === "rotation") b.rotation[axis] = parseFloat(e.target.value);
+                if (field === "color") b.color = hexToColor(e.target.value);
+              }
+
+              sceneBufferDirty = true;
+            });
+          });
+
+        document.querySelectorAll("[data-select]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            const kind = e.target.getAttribute("data-select");
+            const index = Number(e.target.getAttribute("data-index"));
+            setActiveObject(kind === "sphere" ? OBJECT_KIND_SPHERE : OBJECT_KIND_BOX, index);
+          });
+        });
+
+        document.querySelectorAll("[data-delete]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const kind = e.target.getAttribute("data-delete");
+            const index = Number(e.target.getAttribute("data-index"));
+            deleteObject(kind, index);
+          });
+        });
+
+        document.querySelectorAll("[data-primitive]").forEach((el) => {
+          el.addEventListener("dragstart", (e) => {
+            e.dataTransfer.setData("text/plain", el.getAttribute("data-primitive"));
+          });
+        });
+      }
+
+      function attachFoldListeners() {
+        document.querySelectorAll("[data-fold-toggle]").forEach((header) => {
+          header.addEventListener("click", () => {
+            const target = header.getAttribute("data-target");
+            const body = document.querySelector(`[data-fold-body="${target}"]`);
+            const icon = document.querySelector(`[data-fold-icon="${target}"]`);
+            if (!body) return;
+            const isHidden = body.classList.contains("hidden");
+            if (isHidden) {
+              body.classList.remove("hidden");
+              if (icon) icon.textContent = "-";
+            } else {
+              body.classList.add("hidden");
+              if (icon) icon.textContent = "+";
+            }
+          });
+        });
+      }
+
+      const SURF_DIST_CPU = 0.001;
+
+      const rotateY = (p, angle) => {
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        return [p[0] * c - p[2] * s, p[1], p[0] * s + p[2] * c];
+      };
+
+      const sceneDistanceCPU = (p) => {
+        let best = { dist: MAX_DIST, kind: null, index: -1 };
+
+        const planeDist = p[1] + 0.55;
+        if (planeDist < best.dist) {
+          best = { dist: planeDist, kind: "plane", index: -1 };
+        }
+
+        sceneState.spheres.slice(0, MAX_SPHERES).forEach((s, i) => {
+          const dx = p[0] - s.pos[0];
+          const dy = p[1] - s.pos[1];
+          const dz = p[2] - s.pos[2];
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz) - s.radius;
+          if (d < best.dist) best = { dist: d, kind: "sphere", index: i };
+        });
+
+        sceneState.boxes.slice(0, MAX_BOXES).forEach((b, i) => {
+          const local = rotateY(
+            [p[0] - b.center[0], p[1] - b.center[1], p[2] - b.center[2]],
+            -b.rotation[1],
+          );
+          const qx = Math.abs(local[0]) - b.size[0];
+          const qy = Math.abs(local[1]) - b.size[1];
+          const qz = Math.abs(local[2]) - b.size[2];
+          const px = Math.max(qx, 0);
+          const py = Math.max(qy, 0);
+          const pz = Math.max(qz, 0);
+          const outside = Math.sqrt(px * px + py * py + pz * pz);
+          const inside = Math.min(Math.max(qx, Math.max(qy, qz)), 0);
+          const d = outside + inside;
+          if (d < best.dist) best = { dist: d, kind: "box", index: i };
+        });
+
+        return best;
+      };
+
+      const cross = (a, b) => [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+      ];
+
+      const normalizeVec3 = (v) => {
+        const len = Math.hypot(v[0], v[1], v[2]);
+        if (len === 0) return [0, 0, 0];
+        return [v[0] / len, v[1] / len, v[2] / len];
+      };
+
+      const WORLD_UP = [0, 1, 0];
+
+      const projectWorldToScreen = (p) => {
+        const cam = getCameraBasis();
+        const v = [p[0] - cam.pos[0], p[1] - cam.pos[1], p[2] - cam.pos[2]];
+        const x = v[0] * cam.right[0] + v[1] * cam.right[1] + v[2] * cam.right[2];
+        const y = v[0] * cam.up[0] + v[1] * cam.up[1] + v[2] * cam.up[2];
+        const z = v[0] * cam.forward[0] + v[1] * cam.forward[1] + v[2] * cam.forward[2];
+        if (z <= 0.001) return null;
+        const focal = 1.5;
+        const uvx = (x / z) / focal;
+        const uvy = (-y / z) / focal;
+        const wCss = overlay ? overlay.clientWidth : canvas.clientWidth;
+        const hCss = overlay ? overlay.clientHeight : canvas.clientHeight;
+        const m = Math.min(wCss, hCss);
+        const sx = uvx * m + wCss * 0.5;
+        const sy = uvy * m + hCss * 0.5;
+        return { x: sx, y: sy, z };
+      };
+
+      const rotateXYZ = (p, r) => {
+        const cx = Math.cos(r[0]);
+        const sx = Math.sin(r[0]);
+        const cy = Math.cos(r[1]);
+        const sy = Math.sin(r[1]);
+        const cz = Math.cos(r[2]);
+        const sz = Math.sin(r[2]);
+        const m00 = cy * cz;
+        const m01 = cz * sx * sy - cx * sz;
+        const m02 = cx * cz * sy + sx * sz;
+        const m10 = cy * sz;
+        const m11 = cx * cz + sx * sy * sz;
+        const m12 = -cz * sx + cx * sy * sz;
+        const m20 = -sy;
+        const m21 = cy * sx;
+        const m22 = cx * cy;
+        return [
+          m00 * p[0] + m01 * p[1] + m02 * p[2],
+          m10 * p[0] + m11 * p[1] + m12 * p[2],
+          m20 * p[0] + m21 * p[1] + m22 * p[2],
+        ];
+      };
+
+      const getCameraBasis = () => {
+        const { yaw, pitch, distance, target } = cameraState;
+        const pos = [
+          target[0] + Math.sin(yaw) * Math.cos(pitch) * distance,
+          target[1] + Math.sin(pitch) * distance,
+          target[2] + Math.cos(yaw) * Math.cos(pitch) * distance,
+        ];
+        const forward = normalizeVec3([
+          target[0] - pos[0],
+          target[1] - pos[1],
+          target[2] - pos[2],
+        ]);
+        let right = normalizeVec3(cross(forward, WORLD_UP));
+        if (right[0] === 0 && right[1] === 0 && right[2] === 0) {
+          right = [1, 0, 0];
+        }
+        const up = cross(right, forward);
+        return { pos, target: [...target], forward, right, up };
+      };
+
+      function orbitCamera(dx, dy) {
+        cameraState.yaw -= dx * 0.01;
+        // Invert vertical drag so dragging up looks up
+        cameraState.pitch = clampValue(cameraState.pitch + dy * 0.01, 0, 1.5);
+      }
+
+      function panCamera(dx, dy) {
+        const { right, up } = getCameraBasis();
+        const panScale = cameraState.distance * 0.0025;
+        // Match mouse direction: dragging up pans view up
+        cameraState.target[0] -= (right[0] * dx - up[0] * dy) * panScale;
+        cameraState.target[1] -= (right[1] * dx - up[1] * dy) * panScale;
+        cameraState.target[2] -= (right[2] * dx - up[2] * dy) * panScale;
+      }
+
+      function zoomCamera(delta) {
+        const factor = Math.exp(delta * 0.0015);
+        cameraState.distance = clampValue(cameraState.distance * factor, 1.0, 20.0);
+      }
+
+      function drawOverlay() {
+        if (!overlay) return;
+        const ctx = overlay.getContext("2d");
+        const dpr = devicePixelRatio || 1;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // draw in CSS pixel space
+        const info = getActiveObjectInfo();
+        if (!info) return;
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineWidth = 2;
+
+        if (info.kind === "sphere") {
+          const proj = projectWorldToScreen(info.center);
+          if (!proj) return;
+          const focal = 1.5;
+          const m = Math.min(canvas.width, canvas.height);
+          const radiusPx = (info.radius / proj.z) * (m / focal);
+          ctx.beginPath();
+          ctx.arc(proj.x, proj.y, Math.max(8, radiusPx), 0, Math.PI * 2);
+          ctx.stroke();
+          return;
+        }
+
+        if (info.kind === "box") {
+          const hx = info.size[0];
+          const hy = info.size[1];
+          const hz = info.size[2];
+          const signs = [
+            [-hx, -hy, -hz],
+            [ hx, -hy, -hz],
+            [ hx,  hy, -hz],
+            [-hx,  hy, -hz],
+            [-hx, -hy,  hz],
+            [ hx, -hy,  hz],
+            [ hx,  hy,  hz],
+            [-hx,  hy,  hz],
+          ];
+          const corners = signs.map((s) => {
+            const rotated = rotateXYZ(s, info.rotation);
+            return [
+              info.center[0] + rotated[0],
+              info.center[1] + rotated[1],
+              info.center[2] + rotated[2],
+            ];
+          });
+
+          const projected = corners.map(projectWorldToScreen);
+          if (projected.some((p) => p === null)) return;
+
+          const edges = [
+            [0,1],[1,2],[2,3],[3,0], // bottom
+            [4,5],[5,6],[6,7],[7,4], // top
+            [0,4],[1,5],[2,6],[3,7], // sides
+          ];
+          ctx.beginPath();
+          edges.forEach(([a,b]) => {
+            ctx.moveTo(projected[a].x, projected[a].y);
+            ctx.lineTo(projected[b].x, projected[b].y);
+          });
+          ctx.stroke();
+        }
+      }
+
+      function setCameraView(view) {
+        if (view === "front") {
+          cameraState.yaw = 0.0;
+          cameraState.pitch = 0.4;
+        } else if (view === "side") {
+          cameraState.yaw = Math.PI * 0.5;
+          cameraState.pitch = 0.4;
+        } else if (view === "top") {
+          cameraState.yaw = 0.0;
+          cameraState.pitch = -Math.PI * 0.5 + 0.05;
+        }
+      }
+
+      function resetCamera() {
+        cameraState.yaw = 0.8;
+        cameraState.pitch = 0.5;
+        cameraState.distance = 4.0;
+        cameraState.target = [0, 0, 0];
+      }
+
+      const rayMarchCPU = (ro, rd) => {
+        let total = 0;
+        let hit = { kind: null, index: -1 };
+        for (let i = 0; i < CPU_MAX_STEPS; i++) {
+          const p = [ro[0] + rd[0] * total, ro[1] + rd[1] * total, ro[2] + rd[2] * total];
+          const sd = sceneDistanceCPU(p);
+          total += sd.dist;
+          hit = sd;
+          if (sd.dist < SURF_DIST_CPU || total > MAX_DIST) break;
+        }
+        return hit;
+      };
+
+      function handleCanvasPick(e) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = devicePixelRatio || 1;
+        const fragX = (e.clientX - rect.left) * dpr;
+        const fragY = (e.clientY - rect.top) * dpr;
+        const uvx = (fragX - canvas.width * 0.5) / Math.min(canvas.width, canvas.height);
+        const uvy = (fragY - canvas.height * 0.5) / Math.min(canvas.width, canvas.height);
+
+        const cam = getCameraBasis();
+        const camPos = cam.pos;
+        const forward = cam.forward;
+        const right = cam.right;
+        const up = cam.up;
+
+        const focal = 1.5;
+        const rd = normalizeVec3([
+          right[0] * uvx - up[0] * uvy + forward[0] * focal,
+          right[1] * uvx - up[1] * uvy + forward[1] * focal,
+          right[2] * uvx - up[2] * uvy + forward[2] * focal,
+        ]);
+
+        const hit = rayMarchCPU(camPos, rd);
+        if (hit.kind === "sphere") {
+          setActiveObject(OBJECT_KIND_SPHERE, hit.index);
+          sceneBufferDirty = true;
+          scrollIntoView("sphere", hit.index);
+        } else if (hit.kind === "box") {
+          setActiveObject(OBJECT_KIND_BOX, hit.index);
+          sceneBufferDirty = true;
+          scrollIntoView("box", hit.index);
+        } else {
+          clearActiveObject();
+        }
+      }
+
+      function worldPositionFromPointer(e) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = devicePixelRatio || 1;
+        const fragX = (e.clientX - rect.left) * dpr;
+        const fragY = (e.clientY - rect.top) * dpr;
+        const uvx = (fragX - canvas.width * 0.5) / Math.min(canvas.width, canvas.height);
+        const uvy = (fragY - canvas.height * 0.5) / Math.min(canvas.width, canvas.height);
+
+        const cam = getCameraBasis();
+        const forward = cam.forward;
+        const right = cam.right;
+        const up = cam.up;
+        const camPos = cam.pos;
+
+        const focal = 1.5;
+        const rd = normalizeVec3([
+          right[0] * uvx - up[0] * uvy + forward[0] * focal,
+          right[1] * uvx - up[1] * uvy + forward[1] * focal,
+          right[2] * uvx - up[2] * uvy + forward[2] * focal,
+        ]);
+
+        // Intersect with ground plane at y = -0.55 (matches shader plane)
+        let t = ( -0.55 - camPos[1]) / rd[1];
+        if (!isFinite(t) || t <= 0) {
+          t = 3.0; // fallback place a few units out
+        }
+        return [
+          camPos[0] + rd[0] * t,
+          camPos[1] + rd[1] * t,
+          camPos[2] + rd[2] * t,
+        ];
+      }
+
+      function scrollIntoView(kind, index) {
+        const el = document.querySelector(`[data-card-id="${kind}-${index}"]`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+
+      function handleCameraDrag(e) {
+        if (!dragState.active) return;
+        const dx = e.clientX - dragState.lastX;
+        const dy = e.clientY - dragState.lastY;
+        dragState.lastX = e.clientX;
+        dragState.lastY = e.clientY;
+
+        if (dragState.button === 1 && e.shiftKey) {
+          panCamera(dx, dy);
+        } else if (dragState.button === 1 && e.ctrlKey) {
+          zoomCamera(dy);
+        } else if (dragState.button === 1) {
+          orbitCamera(dx, dy);
+        } else if (dragState.button === 0 && e.altKey) {
+          orbitCamera(dx, dy);
+        } else if (dragState.button === 2 && e.shiftKey) {
+          panCamera(dx, dy);
+        }
+      }
+
+      canvas.addEventListener("mousemove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = devicePixelRatio || 1;
+        [mouseX, mouseY] = [
+          (e.clientX - rect.left) * dpr,
+          (e.clientY - rect.top) * dpr,
+        ];
+        handleCameraDrag(e);
+      });
+
+      canvas.addEventListener("mousedown", (e) => {
+        mouseDown = true;
+        dragState.active = true;
+        dragState.button = e.button;
+        dragState.lastX = e.clientX;
+        dragState.lastY = e.clientY;
+      });
+
+      window.addEventListener("mouseup", () => {
+        mouseDown = false;
+        dragState.active = false;
+        dragState.button = -1;
+      });
+
+      canvas.addEventListener("mouseleave", () => {
+        mouseDown = false;
+        dragState.active = false;
+        dragState.button = -1;
+      });
+
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        zoomCamera(e.deltaY);
+      }, { passive: false });
+
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+      canvas.addEventListener("click", handleCanvasPick);
+
+      canvas.addEventListener("dragover", (e) => {
+        e.preventDefault();
+      });
+
+      canvas.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const primitive = e.dataTransfer.getData("text/plain");
+        const pos = worldPositionFromPointer(e);
+        if (primitive === "sphere") {
+          addSphereAt(pos);
+        } else if (primitive === "box") {
+          addBoxAt(pos);
+        }
+      });
+
+      // Resizer between code editor and scene panel
+      (() => {
+        const resizer = $("panel-resizer");
+        let dragging = false;
+        const minWidth = 180;
+        const maxWidth = 480;
+        resizer.addEventListener("mousedown", (e) => {
+          dragging = true;
+          document.body.style.cursor = "col-resize";
+          e.preventDefault();
+        });
+        window.addEventListener("mousemove", (e) => {
+          if (!dragging) return;
+          const rect = editorContainer.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const newWidth = clampValue(rect.width - x, minWidth, maxWidth);
+          scenePanelWidth = newWidth;
+          $("uniforms-panel").style.width = `${newWidth}px`;
+          isPanelOpen = true;
+          $("panel-content").style.display = "flex";
+          $("toggle-arrow").textContent = "▶";
+          if (editor) editor.refresh();
+        });
+        window.addEventListener("mouseup", () => {
+          if (dragging) {
+            dragging = false;
+            document.body.style.cursor = "";
+          }
+        });
+      })();
+
+      $("reset-camera").onclick = () => resetCamera();
+      document.querySelectorAll("#camera-gizmo [data-view]").forEach((btn) => {
+        btn.addEventListener("click", () => setCameraView(btn.getAttribute("data-view")));
+      });
+
+      $("panel-toggle").onclick = () => {
+        isPanelOpen = !isPanelOpen;
+        $("uniforms-panel").style.width = isPanelOpen ? `${scenePanelWidth}px` : "24px";
+        $("panel-content").style.display = isPanelOpen ? "flex" : "none";
+        $("toggle-arrow").textContent = isPanelOpen ? "▶" : "◀";
+      };
+
+      const vertexShader = `@vertex
+fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> @builtin(position) vec4<f32> {
+  var pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  return vec4<f32>(pos[vertexIndex], 0.0, 1.0);
+}`;
+
+      const uniformsStruct = `struct Uniforms {
+  resolution: vec2<f32>,
+  time: f32,
+  deltaTime: f32,
+  mouse: vec4<f32>,
+  frame: u32,
+  _padding: u32,
+  _padding2: u32,
+  _padding3: u32,
+  cameraPos: vec3<f32>,
+  _padCamPos: f32,
+  cameraTarget: vec3<f32>,
+  _padCamTarget: f32,
+  cameraUp: vec3<f32>,
+  _padCamUp: f32,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;`;
+
+      const selectionStruct = `struct Selection {
+  objectId: u32,
+  _padSel0: vec3<u32>,
+  _padSel1: vec4<u32>,
+  _padSel2: vec4<u32>,
+  _padSel3: vec4<u32>,
+  _padSel4: vec4<u32>,
+        _padSel5: vec4<u32>,
+}
+@group(0) @binding(2) var<uniform> selection: Selection;`;
+
+      const sceneStruct = `
+struct Sphere {
+  pos: vec3<f32>,
+  radius: f32,
+  color: vec3<f32>,
+  _pad0: f32,
+};
+
+struct Box {
+  center: vec3<f32>,
+  _pad1: f32,
+  size: vec3<f32>,
+  _pad2: f32,
+  rotation: vec3<f32>,
+  _pad3: f32,
+  color: vec3<f32>,
+  _pad4: f32,
+};
+
+const MAX_SPHERES: u32 = ${MAX_SPHERES}u;
+const MAX_BOXES: u32 = ${MAX_BOXES}u;
+
+struct Scene {
+  spheres: array<Sphere, MAX_SPHERES>,
+  boxes: array<Box, MAX_BOXES>,
+  sphereCount: u32,
+  boxCount: u32,
+  activeObject: u32,
+  _padScene: u32,
+};
+
+@group(0) @binding(1) var<uniform> scene: Scene;
+`;
+
+      async function initWebGPU() {
+        if (!navigator.gpu)
+          return ((errorMsg.textContent = "WebGPU not supported"), false);
+        const adapter = await navigator.gpu.requestAdapter();
+        if (!adapter) return ((errorMsg.textContent = "No GPU adapter"), false);
+        device = await adapter.requestDevice();
+        context = canvas.getContext("webgpu");
+        overlayContext = overlay.getContext("webgpu");
+        const format = navigator.gpu.getPreferredCanvasFormat();
+        context.configure({ device, format });
+        overlayContext.configure({ device, format, alphaMode: "premultiplied" });
+        uniformBuffer = device.createBuffer({
+          size: 128,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        sceneBuffer = device.createBuffer({
+          size: SCENE_BUFFER_SIZE,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        selectionBuffer = device.createBuffer({
+          size: 256,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        writeSelectionBufferToGPU();
+        await compileShader(fallbackShader);
+        return true;
+      }
+
+      async function compileShader(fragmentCode) {
+        const start = performance.now();
+        try {
+          errorMsg.classList.add("hidden");
+          const code =
+            vertexShader + "\n" + uniformsStruct + "\n" + selectionStruct + "\n" + sceneStruct + "\n" + fragmentCode; // prettier-ignore
+          const shaderModule = device.createShaderModule({ code });
+          const info = await shaderModule.getCompilationInfo();
+          const lineOffset = (vertexShader + "\n" + uniformsStruct + "\n" + selectionStruct + "\n" + sceneStruct).split("\n").length; // prettier-ignore
+          const errors = info.messages
+            .filter((m) => m.type === "error")
+            .map((m) => {
+              const fragmentLine = m.lineNum - lineOffset;
+              return fragmentLine > 0
+                ? `Line ${fragmentLine}: ${m.message}`
+                : `Line ${m.lineNum}: ${m.message}`;
+            })
+            .join("\n");
+          if (errors)
+            return (
+              (errorMsg.textContent = "Shader error:\n" + errors),
+              errorMsg.classList.remove("hidden")
+            );
+
+          const format = navigator.gpu.getPreferredCanvasFormat();
+          const bindGroupLayout = device.createBindGroupLayout({
+            entries: [
+              {
+                binding: 0,
+                visibility: GPUShaderStage.FRAGMENT,
+                buffer: { type: "uniform" },
+              },
+              {
+                binding: 1,
+                visibility: GPUShaderStage.FRAGMENT,
+                buffer: { type: "uniform" },
+              },
+              {
+                binding: 2,
+                visibility: GPUShaderStage.FRAGMENT,
+                buffer: { type: "uniform", minBindingSize: 256 },
+              },
+            ],
+          });
+          const pipelineLayout = device.createPipelineLayout({
+            bindGroupLayouts: [bindGroupLayout],
+          });
+          pipeline = device.createRenderPipeline({
+            layout: pipelineLayout,
+            vertex: { module: shaderModule, entryPoint: "vs_main" },
+            fragment: {
+              module: shaderModule,
+              entryPoint: "fs_main",
+              targets: [{ format }],
+            },
+            primitive: { topology: "triangle-list" },
+          });
+          edgePipeline = device.createRenderPipeline({
+            layout: pipelineLayout,
+            vertex: { module: shaderModule, entryPoint: "vs_main" },
+            fragment: {
+              module: shaderModule,
+              entryPoint: "fs_edge",
+              targets: [{ format }],
+            },
+            primitive: { topology: "triangle-list" },
+          });
+          bindGroup = device.createBindGroup({
+            layout: bindGroupLayout,
+            entries: [
+              { binding: 0, resource: { buffer: uniformBuffer } },
+              { binding: 1, resource: { buffer: sceneBuffer } },
+                { binding: 2, resource: { buffer: selectionBuffer } },
+            ],
+          });
+          selectionBufferDirty = true; // ensure selection buffer is updated
+          $("compile-time").textContent = `${(performance.now() - start).toFixed(2)}ms`; // prettier-ignore
+        } catch (e) {
+          errorMsg.textContent = "Compile error: " + e.message;
+          errorMsg.classList.remove("hidden");
+        }
+      }
+
+      function render() {
+        if (!pipeline) return;
+        const currentTime = performance.now();
+        const deltaTime = (currentTime - lastFrameTime) / 1000;
+        const elapsedTime = (currentTime - startTime) / 1000;
+        const cam = getCameraBasis();
+        const data = new Float32Array([
+          canvas.width,
+          canvas.height,
+          elapsedTime,
+          deltaTime,
+          mouseX,
+          mouseY,
+          mouseDown ? 1 : 0,
+          0,
+          frameCount,
+          0,
+          0,
+          0,
+          cam.pos[0],
+          cam.pos[1],
+          cam.pos[2],
+          0,
+          cam.target[0],
+          cam.target[1],
+          cam.target[2],
+          0,
+          cam.up[0],
+          cam.up[1],
+          cam.up[2],
+          0,
+        ]);
+        device.queue.writeBuffer(uniformBuffer, 0, data);
+
+        if (sceneBufferDirty) {
+          writeSceneBufferToGPU();
+        }
+
+        if (selectionBufferDirty) {
+          writeSelectionBufferToGPU();
+        }
+
+        const val = uniforms.resolution.update(canvas.width, canvas.height);
+        if (val) $("u-resolution").textContent = val;
+        $("u-time").textContent = uniforms.time.update(elapsedTime);
+        $("u-deltaTime").textContent = uniforms.deltaTime.update(deltaTime);
+        $("u-mousexy").textContent = uniforms.mousexy.update(mouseX, mouseY);
+        $("u-frame").textContent = uniforms.frame.update(frameCount);
+        uniforms.mousez.update(mouseDown);
+
+        lastFrameTime = currentTime;
+
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [
+            {
+              view: context.getCurrentTexture().createView(),
+              loadOp: "clear",
+              clearValue: { r: 0, g: 0, b: 0, a: 1 },
+              storeOp: "store",
+            },
+          ],
+        });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.draw(3);
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+
+        // Edge overlay pass
+        if (edgePipeline && overlayContext) {
+          const overlayEncoder = device.createCommandEncoder();
+          const overlayPass = overlayEncoder.beginRenderPass({
+            colorAttachments: [
+              {
+                view: overlayContext.getCurrentTexture().createView(),
+                loadOp: "clear",
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                storeOp: "store",
+              },
+            ],
+          });
+          overlayPass.setPipeline(edgePipeline);
+          overlayPass.setBindGroup(0, bindGroup);
+          overlayPass.draw(3);
+          overlayPass.end();
+          device.queue.submit([overlayEncoder.finish()]);
+        }
+
+        if (++frameCount && currentTime - lastFpsUpdate > 100) {
+          const fps = Math.round(frameCount / ((currentTime - lastFpsUpdate) / 1_000)); // prettier-ignore
+          $("fps").textContent = fps;
+          $("frame-time").textContent = `${((currentTime - lastFpsUpdate) / frameCount).toFixed(1)}ms`; // prettier-ignore
+          frameCount = 0;
+          lastFpsUpdate = currentTime;
+        }
+        requestAnimationFrame(render);
+      }
+
+      function resizeCanvas() {
+        const container = $("canvas-container");
+        const dpr = devicePixelRatio || 1;
+        const w = container.clientWidth;
+        const h = container.clientHeight;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        if (overlay) {
+          overlay.width = w * dpr;
+          overlay.height = h * dpr;
+          overlay.style.width = w + "px";
+          overlay.style.height = h + "px";
+        }
+        if (editor) editor.refresh();
+      }
+
+      compileBtn.onclick = () => compileShader(editor.getValue());
+
+      function toggleFullscreen() {
+        if (
+          !document.fullscreenElement &&
+          !document.webkitFullscreenElement &&
+          !document.mozFullScreenElement &&
+          !document.msFullscreenElement
+        ) {
+          const elem = canvasContainer;
+          if (elem.requestFullscreen) {
+            elem.requestFullscreen();
+          } else if (elem.webkitRequestFullscreen) {
+            elem.webkitRequestFullscreen();
+          } else if (elem.mozRequestFullScreen) {
+            elem.mozRequestFullScreen();
+          } else if (elem.msRequestFullscreen) {
+            elem.msRequestFullscreen();
+          }
+        } else {
+          if (document.exitFullscreen) {
+            document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          } else if (document.mozCancelFullScreen) {
+            document.mozCancelFullScreen();
+          } else if (document.msExitFullscreen) {
+            document.msExitFullscreen();
+          }
+        }
+      }
+
+      function updateFullscreenUI() {
+        const fullscreenElement =
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.mozFullScreenElement ||
+          document.msFullscreenElement;
+
+        isFullscreen = !!fullscreenElement;
+        if (isFullscreen) {
+          fullscreenEnterIcon.classList.add("hidden");
+          fullscreenExitIcon.classList.remove("hidden");
+          editorContainer.style.display = "none";
+          canvasContainer.classList.remove("landscape:w-1/2", "portrait:h-1/2");
+          canvasContainer.classList.add("w-full", "h-full");
+        } else {
+          fullscreenEnterIcon.classList.remove("hidden");
+          fullscreenExitIcon.classList.add("hidden");
+          editorContainer.style.display = "";
+          canvasContainer.classList.remove("w-full", "h-full");
+          canvasContainer.classList.add("landscape:w-1/2", "portrait:h-1/2");
+        }
+
+        setTimeout(resizeCanvas, 50);
+      }
+
+      fullscreenBtn.onclick = toggleFullscreen;
+      document.addEventListener("fullscreenchange", updateFullscreenUI);
+      document.addEventListener("webkitfullscreenchange", updateFullscreenUI);
+      document.addEventListener("mozfullscreenchange", updateFullscreenUI);
+      document.addEventListener("MSFullscreenChange", updateFullscreenUI);
+
+      document.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          compileShader(editor.getValue());
+        }
+        if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+          e.preventDefault();
+          compileShader(editor.getValue());
+        }
+        if (
+          e.key === "f" &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          !e.shiftKey
+        ) {
+          if (document.activeElement !== editor.getInputField()) {
+            e.preventDefault();
+            toggleFullscreen();
+          }
+        }
+      });
+      window.addEventListener("resize", resizeCanvas);
+
+      // Handle shader selection
+      shaderSelector.addEventListener("change", (e) => {
+        const selectedShader = e.target.value;
+        if (selectedShader && shaders[selectedShader]) {
+          editor.setValue(shaders[selectedShader].content);
+          compileShader(shaders[selectedShader].content);
+        }
+      });
+
+      // Load shaders from files
+      async function loadShaders() {
+        let loadedCount = 0;
+        let manifest = null;
+
+        // Try to load the manifest file
+        try {
+          const manifestResponse = await fetch("./shaders/manifest.json");
+          if (manifestResponse.ok) {
+            manifest = await manifestResponse.json();
+            console.log("Loaded shader manifest");
+          }
+        } catch (err) {
+          console.log(
+            "No manifest found, will try loading mouse.wgsl directly",
+          );
+        }
+
+        // If we have a manifest, use it. Otherwise, try loading mouse.wgsl
+        const shaderList = manifest?.shaders || [
+          { file: "mouse.wgsl", name: "Mouse Interaction" },
+        ];
+
+        // Load each shader file
+        for (const shaderInfo of shaderList) {
+          try {
+            const response = await fetch(`./shaders/${shaderInfo.file}`);
+            if (response.ok) {
+              const content = await response.text();
+              shaders[shaderInfo.file] = {
+                content: content,
+                name: shaderInfo.name || shaderInfo.file.replace(".wgsl", ""),
+                description: shaderInfo.description || "",
+              };
+              loadedCount++;
+              console.log(`Loaded shader: ${shaderInfo.file}`);
+            }
+          } catch (err) {
+            console.error(`Failed to load shader ${shaderInfo.file}:`, err);
+          }
+        }
+
+        // Populate shader selector after loading
+        if (loadedCount > 0) {
+          // Clear existing options except the first one
+          while (shaderSelector.options.length > 1) {
+            shaderSelector.remove(1);
+          }
+
+          // Add loaded shaders to selector
+          Object.keys(shaders).forEach((filename) => {
+            const option = document.createElement("option");
+            option.value = filename;
+            option.textContent = shaders[filename].name;
+            if (shaders[filename].description) {
+              option.title = shaders[filename].description;
+            }
+            shaderSelector.appendChild(option);
+          });
+
+          // Prefer raymarch_basic.wgsl as default
+          const preferred = shaders["raymarch_basic.wgsl"] ? "raymarch_basic.wgsl" : Object.keys(shaders)[0];
+          if (preferred) {
+            fallbackShader = shaders[preferred].content;
+            editor.setValue(fallbackShader);
+            shaderSelector.value = preferred;
+          }
+        } else {
+          console.log("No shaders loaded, using fallback");
+        }
+      }
+
+      // Main initialization
+      const main = async () => {
+        await loadShaders();
+        resizeCanvas();
+        if (await initWebGPU()) render();
+      };
+      main();
+    </script>
+  </body>
+</html>
